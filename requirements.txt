@@ -1,0 +1,7 @@
+numpy
+scipy
+CoolProp
+matplotlib
+pandas
+plotly
+streamlit
