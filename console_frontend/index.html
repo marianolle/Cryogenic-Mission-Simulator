@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Cryogenic flight systems</title><link rel="stylesheet" href="console.css"></head>
+<body><main id="console" aria-label="Interactive spacecraft systems console">
+<div class="top"><div><div id="screenName" class="eyebrow">SPACECRAFT SYSTEMS</div><h1 id="heading">Live spacecraft</h1></div><div class="status-group"><button id="soundToggle" class="sound-toggle" type="button" aria-pressed="false">Sound off</button><button id="missionXP" class="xp-button" type="button" hidden>0 XP</button><span id="status" class="status">Awaiting telemetry</span></div></div>
+<div id="alert" role="status" class="alert" hidden></div>
+<div id="hud" class="hud" hidden></div>
+<div id="arrival" class="arrival" hidden></div><div id="awardToast" role="status" hidden></div>
+<div class="flight-grid"><div class="visual-side"><div id="viewTabs" class="view-tabs" hidden><button type="button" data-view="systems" aria-pressed="true">Spacecraft</button><button type="button" data-view="exterior" aria-pressed="false">Exterior</button><button type="button" data-view="service" aria-pressed="false">Mission deck</button><button type="button" data-view="operations" aria-pressed="false">Flight plan</button><button type="button" data-view="sensors" aria-pressed="false">Telemetry</button><span id="viewState"></span></div><div class="visual-stage" id="visualStage" data-view="systems"><div id="worldWrap" class="world-wrap" hidden><canvas id="world" width="1000" height="195" aria-label="Illustrative mission environment"></canvas><div id="worldLabel" class="world-label"></div></div>
+<div class="scene"><canvas id="view" width="1000" height="410" aria-label="Animated schematic showing actual tank states and proposed thermal commands"></canvas>
+<div class="scene-caption" id="sceneCaption">Model state · schematic, not to scale</div></div>
+<section id="telemetry" class="telemetry" hidden aria-label="Mission telemetry playback">
+  <div id="liveData" class="readouts"></div>
+  <div id="tankTelemetry" class="tank-telemetry"></div>
+  <label class="trace-picker">Trace <select id="traceMetric" aria-label="Telemetry trace"><option value="pressure">Pressure</option><option value="temperature">Temperature</option><option value="resource">Usable propellant</option><option value="energy">Energy</option><option value="vented">Vented mass</option></select></label>
+  <canvas id="trace" width="1000" height="170" aria-label="Recorded pressure and mission resource trends"></canvas>
+</section><section id="operations" class="operations" hidden aria-label="Mission flight planning"></section><section id="service" hidden aria-label="Mission challenge and interactive service bay"></section></div>
+<div id="readouts" class="readouts"></div>
+<div id="recorder" class="recorder" hidden>
+  <div class="telemetry-head"><div><b>Flight recorder</b><span id="playStatus">Current spacecraft state</span></div>
+    <button id="replay" type="button">Replay</button><button id="speed" type="button">1×</button><button id="latest" type="button">Latest</button></div>
+  <div id="lastResult" class="last-result" hidden></div>
+  <div class="timeline"><input id="scrub" type="range" min="0" max="0" value="0" aria-label="Recorded mission sample"><output id="sampleTime"></output></div>
+</div></div>
+<aside class="control-side">
+<div id="coach" class="coach" hidden></div>
+<section id="orientation" class="orientation" hidden aria-label="Cruise orientation"></section>
+<section id="anomaly" class="anomaly" hidden aria-label="Emergency response panel"></section>
+<section id="controls" aria-label="Direct manipulation controls"></section>
+<div id="commandDeck" hidden></div>
+</aside></div>
+<div id="note" class="note" aria-live="polite"></div>
+</main><script src="console.js"></script></body></html>

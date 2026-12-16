@@ -1,0 +1,12 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Assembly hangar</title><link rel="stylesheet" href="hangar.css"></head>
+<body><main id="hangar">
+<header><div><span class="eyebrow">CRYOGENIC FLIGHT PROGRAM / VEHICLE INTEGRATION</span><h1 id="mission">Assembly hangar</h1><p id="brief"></p></div><div id="steps"><span class="active">01 Assemble</span><span>02 Load</span><span>03 Depart</span></div></header>
+<div class="layout">
+<aside><div class="section-title">Component inventory <button id="reset">Reset</button></div><p class="help">Drag a component by its icon to the matching socket, or click Install.</p><div id="inventory"></div></aside>
+<section id="workbay"><div class="bay-head"><span id="bayLabel">INTEGRATION BAY A</span><span id="installed">0 / 6 installed</span></div>
+<div id="scene"><div class="gantry"></div><div class="floor"></div><div class="hull"><div class="truss"></div></div><div id="sockets"></div><div id="assemblyNote">Select your hardware to begin.</div><div id="cinematic" hidden><div id="planet"></div><div id="stars"></div><img id="craft" src="spacecraft.png" alt="Illustrative spacecraft"><img id="partner" src="spacecraft.png" alt="Illustrative receiving spacecraft" hidden><div id="exhaust"></div><div id="loadingTanks"><div><i></i><b>Fuel</b></div><div><i></i><b>Oxidizer</b></div></div><div id="movieText"><b id="movieTitle"></b><p id="movieDetail"></p><div class="progress"><i id="movieProgress"></i></div><button id="skip">Skip animation</button></div></div></div>
+<div class="bay-foot"><span id="hint">Attach all six modules to unlock departure.</span><button id="autofit" title="Install selected components">Auto-assemble</button></div></section>
+<aside class="manifest"><div class="section-title">Flight readiness <span id="readiness">0%</span></div><div class="progress"><i id="buildProgress"></i></div><div id="objective"></div><div id="metrics"></div><div id="caution"></div><label id="surpriseRow"><input id="surprise" type="checkbox"> Unexpected attitude fault</label><button id="launch" disabled>Complete assembly</button><p class="help">Preview assumes all selected hardware is installed; actual physics starts in the flight console.</p></aside>
+</div>
+<footer><span id="message" role="status" aria-live="polite">Awaiting mission configuration.</span><span>Illustrative assembly · not to scale</span></footer>
+</main><script src="hangar.js"></script></body></html>
