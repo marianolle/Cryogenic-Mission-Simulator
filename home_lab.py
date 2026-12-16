@@ -321,9 +321,9 @@ def render_home_lab():
     columns = st.columns(4)
     statistics = [
         ("3", "Cryogenic propellants"),
-        ("7", "Mission challenges"),
+        ("11", "Mission challenges"),
         ("8", "Engineering investigations"),
-        ("7", "Experimental operating cases")
+        ("14", "Experimental operating cases")
     ]
 
     for column, (number, label) in zip(columns, statistics):
@@ -434,7 +434,7 @@ def render_home_lab():
             "SPACECRAFT OPERATIONS",
             "Operate a dual-tank spacecraft, allocate "
             "electrical power, respond to subsystem "
-            "failures and complete mission challenges.",
+            "failures and complete mission challenges, including Mars transfer, lunar depot, orbital refueling and deep space.",
             "Mission Mode"
         )
         module_card(
@@ -442,10 +442,58 @@ def render_home_lab():
             "Experimental Validation",
             "MODEL ASSESSMENT",
             "Compare computational predictions against "
-            "published NASA experimental measurements "
+            "published NASA cryocooler, nitrogen and hydrogen measurements "
             "and investigate model limitations.",
             "Experimental Validation"
         )
+    module_card(
+        "07",
+        "Advanced Thermodynamics Laboratory",
+        "REAL-FLUID PROPERTIES",
+        "Compare equations of state, explore phase diagrams and track "
+        "thermodynamic properties during storage.",
+        "Advanced Thermodynamics Laboratory"
+    )
+    module_card(
+        "08", "Advanced Thermal Management Laboratory",
+        "HEAT TRANSFER & INSULATION",
+        "Design a thermal network, study individual heat leakage paths, and compare "
+        "transient storage and insulation trade-offs.",
+        "Advanced Thermal Management Laboratory"
+    )
+    module_card(
+        "09", "Advanced Refrigeration & Zero-Boil-Off Laboratory",
+        "CRYOGENIC REFRIGERATION",
+        "Compare real-fluid Reverse Brayton and Joule–Thomson cycles, "
+        "optimize pressure ratio and test propellant retention under limited power.",
+        "Advanced Refrigeration & Zero-Boil-Off Laboratory"
+    )
+    module_card(
+        "10", "Spacecraft AI & System Health Monitoring",
+        "TELEMETRY & FAULT DIAGNOSIS",
+        "Operate a physics-based digital twin, inject sensor and subsystem faults, "
+        "and forecast spacecraft thermal performance from telemetry.",
+        "Spacecraft AI & System Health Monitoring"
+    )
+    module_card(
+        "11", "Monte Carlo & Sensitivity Analysis Laboratory",
+        "MISSION RISK & UNCERTAINTY",
+        "Run thousands of dual-tank missions, rank uncertain inputs and compare "
+        "shared power strategies under identical random conditions.",
+        "Monte Carlo & Sensitivity Analysis Laboratory"
+    )
+    module_card(
+        "12", "Model Predictive Control Laboratory",
+        "AUTONOMOUS POWER ALLOCATION",
+        "Predict future tank behavior, optimize refrigeration allocation, and compare control strategies.",
+        "Model Predictive Control Laboratory"
+    )
+    module_card(
+        "13", "Engineering Optimization Laboratory",
+        "MULTI-OBJECTIVE DESIGN SEARCH",
+        "Find feasible tank, insulation and power configurations and explore the Pareto trade-offs.",
+        "Engineering Optimization Laboratory"
+    )
     st.divider()
     # GETTING STARTED
     st.header("Getting Started")

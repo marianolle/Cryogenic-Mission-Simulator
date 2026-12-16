@@ -8,6 +8,23 @@ import streamlit as st
 import numpy as np
 import pandas as pd
 import plotly.graph_objects as go
+import plotly.express as px
+from validation_model import (ln2_results, ln2_case, lh2_results, error_metrics, heldout_calibration,
+    LN2_CASES, LN2_VOLUME, LN2_WALL_MASS, LN2_CP, LH2_VOLUME, LH2_AREA,
+    LH2_URL, LH2_EARLIER_URL)
+
+@st.cache_data(show_spinner=False,max_entries=32)
+def live_nitrogen(cp):
+    return ln2_results(cp)
+
+@st.cache_data(show_spinner=False,max_entries=24)
+def nitrogen_history(index,cp):
+    row=LN2_CASES.iloc[index]
+    return ln2_case(row,0,61),ln2_case(row,cp,61)
+
+@st.cache_data(show_spinner=False,max_entries=4)
+def live_hydrogen(fluid):
+    return lh2_results(fluid)
 
 # EXPERIMENTAL CRYOCOOLER DATA
 # NASA/TM-2004-213390
@@ -28,10 +45,6 @@ TEST_NAMES = [
     "Test 7: Active 213 W",
     "Test 9: Active low fill"
 ]
-MEASURED = np.array([36.2, -5.3, 0.7, 2.3, -6.5, -7.4])
-NASA_MODEL = np.array([5.1, -5.9, 1.1, 2.8, -5.6, -7.9])
-ORIGINAL_MODEL = np.array([5.5901, -6.4940, 1.2182, 3.0188, -6.1579, -8.6415])
-WALL_MODEL = np.array([5.3643, -6.2337, 1.1691, 2.8971, -5.9109, -7.8729])
 # ERROR CALCULATIONS
 
 def rmse(predicted, measured):
@@ -287,19 +300,43 @@ def render_tank_validation():
     st.header("Validation B: Tank Pressurization")
     st.caption("NASA/TP-2017-219389 — " "Liquid Nitrogen Zero Boiloff Testing")
     st.write(
-        "Compare previously calculated tank pressure "
+        "Recompute tank pressure "
         "changes against six published experimental "
         "cases, including passive pressurization and "
         "active refrigeration."
     )
-    st.info(
-        "The pressure predictions on this page are "
-        "stored results from the experimental validation "
-        "study. Error statistics are recalculated "
-        "interactively, but the tank simulations are "
-        "not rerun on this page."
-    )
-
+    st.info("The tank model is now recomputed from the six published test conditions using HEOS, "
+            "not stored model endpoints. Measured and NASA-model endpoints remain separate.")
+    cp=st.slider("Wall specific heat [J/(kg K)]",0.,500.,LN2_CP,25.,key="ln2_wall_cp",
+                 help="Illustrative mean wall heat capacity; default reproduces the original report.")
+    live=live_nitrogen(cp)
+    ORIGINAL_MODEL=live.fluid_delta_kPa.to_numpy()
+    WALL_MODEL=live.wall_delta_kPa.to_numpy()
+    MEASURED=live.measured_delta_kPa.to_numpy()
+    NASA_MODEL=live.nasa_delta_kPa.to_numpy()
+    st.caption(f"Original-project geometry: {LN2_VOLUME:.6f} m³; wall mass {LN2_WALL_MASS:g} kg. "
+               "Inputs checked against NASA/TP-2017-219389, Table 17 (printed page 39).")
+    st.subheader("Recomputed pressure history")
+    i=st.selectbox("Inspect experimental case",range(len(live)),format_func=lambda i:live.test.iloc[i],key="ln2_case")
+    fluid,wall=nitrogen_history(i,cp)
+    row=live.iloc[i]
+    fig=go.Figure()
+    for f,name in [(fluid,"Fluid equilibrium"),(wall,"Fluid + wall")]:
+        fig.add_trace(go.Scatter(x=f.hours,y=f.pressure_kPa,name=name))
+    fig.add_trace(go.Scatter(x=[0,row.hours],y=[row.initial_kPa,row.measured_final_kPa],
+        mode="markers",name="Published measured endpoints",marker=dict(size=12,color="black")))
+    fig.add_trace(go.Scatter(x=[row.hours],y=[row.nasa_final_kPa],mode="markers",
+        name="Published NASA prediction",marker=dict(symbol="diamond",size=11)))
+    fig.update_layout(xaxis_title="Elapsed time [h]",yaxis_title="Absolute tank pressure [kPa]")
+    st.plotly_chart(fig,width="stretch")
+    st.caption("Intermediate lines are our computed trajectories, not interpolated experimental observations. "
+               "The experiment is sealed; negative net heat represents active cooling.")
+    st.dataframe(live[["test","net_W","hours","initial_kPa","measured_final_kPa","nasa_final_kPa",
+        "fluid_final_kPa","wall_final_kPa","mass_error_kg","energy_error_J","volume_error_m3"]],hide_index=True,width="stretch")
+    st.download_button("Download live nitrogen trajectories",pd.concat([fluid.assign(model="Fluid"),wall.assign(model="Wall")]).to_csv(index=False),
+                       "nitrogen_pressure_history.csv","text/csv")
+    st.download_button("Download live nitrogen cases",live.to_csv(index=False),"nitrogen_live_cases.csv","text/csv")
+    
     # MODEL SELECTION
     selected_models = st.multiselect(
         "Select models to compare",
@@ -603,10 +640,8 @@ def render_tank_validation():
     active_improvement = (100 * (active_original - active_wall) / active_original)
     st.write(
         "For the five active refrigeration cases, "
-        "incorporating tank wall thermal mass reduces "
-        f"RMSE from {active_original:.3f} kPa "
-        f"to {active_wall:.3f} kPa, corresponding "
-        f"to a {active_improvement:.2f}% reduction."
+        f"the selected wall heat capacity changes RMSE from {active_original:.3f} kPa "
+        f"to {active_wall:.3f} kPa ({active_improvement:+.2f}% reduction)."
     )
     st.write(
         "The results support the use of a simplified "
@@ -646,6 +681,83 @@ def render_tank_validation():
             use_container_width=True
         )
 
+# VALIDATION C: seven published liquid-hydrogen cases
+def render_hydrogen_validation():
+    st.header("Validation C: Liquid Hydrogen Self-Pressurization")
+    st.markdown(f"[NASA/TM-105411, Table 1]({LH2_URL}) — seven quasi-steady pressure-rise rates, "
+                f"including three cases originally reported in [NASA/TM-103804]({LH2_EARLIER_URL}).")
+    st.write("Compare our homogeneous equilibrium prediction with measured pressure-rise rates "
+             "for a 4.89 m³ flightweight tank at different heat fluxes and fill levels.")
+    a,b,c=st.columns(3)
+    a.metric("Tank volume",f"{LH2_VOLUME:.2f} m³")
+    b.metric("Actual tank area",f"{LH2_AREA:.1f} m²")
+    c.metric("Measured operating cases",7)
+    fluid=st.selectbox("HEOS hydrogen property model",["Hydrogen","ParaHydrogen"],key="lh2_backend")
+    data=live_hydrogen(fluid)
+    groups=st.multiselect("Fill levels to display",[29,49,83],default=[29,49,83],key="lh2_groups")
+    selected=data[data.fill_pct.isin(groups)]
+    if selected.empty:
+        st.info("Select at least one fill level to display pressure-rise statistics.")
+    else:
+        m=error_metrics(selected.measured_kPa_hr,selected.heos_kPa_hr)
+        a,b,c=st.columns(3)
+        a.metric("HEOS RMSE",f"{m['RMSE']:.3f} kPa/h")
+        b.metric("Mean signed error",f"{m['bias']:+.3f} kPa/h")
+        c.metric("Maximum absolute error",f"{m['max_error']:.3f} kPa/h")
+        fig=go.Figure()
+        for col,name,color in [("measured_kPa_hr","Measured","#3498db"),("nasa_kPa_hr","Published NASA homogeneous","#7f8c8d"),
+                               ("heos_kPa_hr","Live HEOS equilibrium","#e67e22")]:
+            fig.add_trace(go.Bar(x=selected.case,y=selected[col],name=name,marker_color=color))
+        fig.update_layout(barmode="group",yaxis_title="Pressure-rise rate [kPa/h]",height=440)
+        st.plotly_chart(fig,width="stretch")
+        rows=[{"Model":name,**error_metrics(selected.measured_kPa_hr,selected[col])}
+              for col,name in (("nasa_kPa_hr","NASA homogeneous"),("heos_kPa_hr","Live HEOS equilibrium"))]
+        st.dataframe(pd.DataFrame(rows),hide_index=True,width="stretch")
+        fig=px.scatter(selected,x="measured_kPa_hr",y="heos_kPa_hr",color="fill_pct",hover_name="case",
+                       labels={"measured_kPa_hr":"Measured [kPa/h]","heos_kPa_hr":"HEOS predicted [kPa/h]","fill_pct":"Fill [%]"})
+        upper=float(max(selected.measured_kPa_hr.max(),selected.heos_kPa_hr.max()))*1.1
+        fig.add_trace(go.Scatter(x=[0,upper],y=[0,upper],mode="lines",name="Perfect agreement",line=dict(dash="dash")))
+        fig.update_yaxes(scaleanchor="x",scaleratio=1)
+        st.plotly_chart(fig,width="stretch")
+        st.dataframe(selected[["case","heat_W","low_kPa","high_kPa","measured_kPa_hr","nasa_kPa_hr",
+            "heos_kPa_hr","error_pct","measured_to_heos"]],hide_index=True,width="stretch")
+    st.warning("The equilibrium model underpredicts these recorded pressure-rise rates. The discrepancy grows "
+               "at high heat flux and high fill, consistent with unmodeled thermal stratification.")
+    st.write("A near-zero energy residual is not proof of physical accuracy: the model shares a uniform saturation "
+             "temperature across the tank, while these tests began from a stratified steady-boil-off condition.")
+    with st.expander("Pressure-window calculation"):
+        st.latex(r"Q= qA,\qquad \Delta t=\frac{U(P_2,m,V)-U(P_1,m,V)}{Q}")
+        st.latex(r"\overline{\dot P}=\frac{P_2-P_1}{\Delta t}")
+        st.write("The published pressure range is used for each rate. The nominal fill and atmospheric "
+                 "starting pressure of 103 kPa estimate the fluid inventory; the prior temperature distribution "
+                 "is not available in this lumped model. Heat flux is the report's estimated total heat leak per "
+                 "unit of internal tank area, so no additional parasitic fraction is added. No venting or wall "
+                 "capacitance is included in the hydrogen comparison. These are quasi-steady rate comparisons, "
+                 "not reconstructed experimental time histories.")
+    st.subheader("Calibration versus held-out testing")
+    training=st.multiselect("Fill groups used for calibration",[29,49,83],default=[29,49],key="lh2_calibration")
+    if not training or len(training)==3:
+        st.info("Choose one or two fill groups. Remaining groups are held out.")
+    else:
+        scale,fit=heldout_calibration(data,training)
+        test=fit[fit.partition=="Held-out"]
+        baseline=error_metrics(test.measured_kPa_hr,test.heos_kPa_hr)
+        revised=error_metrics(test.measured_kPa_hr,test.corrected_kPa_hr)
+        a,b,c=st.columns(3)
+        a.metric("Fit rate multiplier",f"{scale:.3f}×")
+        b.metric("Held-out baseline RMSE",f"{baseline['RMSE']:.3f} kPa/h")
+        c.metric("Held-out corrected RMSE",f"{revised['RMSE']:.3f} kPa/h")
+        st.plotly_chart(px.bar(test,x="case",y=["measured_kPa_hr","heos_kPa_hr","corrected_kPa_hr"],
+            barmode="group",labels={"value":"Pressure rise [kPa/h]","variable":"Series"}),width="stretch")
+        st.dataframe(fit[["case","partition","measured_kPa_hr","heos_kPa_hr","corrected_kPa_hr"]],hide_index=True,width="stretch")
+        st.caption("One scalar is fit by least squares using only the selected training fill groups. Held-out "
+                   "observations are not used in fitting. This is an empirical rate correction, not a stratified "
+                   "physics model or independent evidence for another tank or fluid. It does not change the mission engine.")
+        st.download_button("Download calibration and held-out results",fit.to_csv(index=False),
+                           "hydrogen_calibration.csv","text/csv")
+    st.download_button("Download hydrogen validation data",data.to_csv(index=False),"hydrogen_validation.csv","text/csv")
+
+
 # MAIN VALIDATION INTERFACE
 
 def render_validation_lab():
@@ -656,18 +768,21 @@ def render_validation_lab():
         "and investigate the limitations of the "
         "underlying thermodynamic assumptions."
     )
-    active_original = rmse(ORIGINAL_MODEL[1:], MEASURED[1:])
-    active_wall = rmse(WALL_MODEL[1:], MEASURED[1:])
+    default=live_nitrogen(LN2_CP)
+    active_original = rmse(default.fluid_delta_kPa.iloc[1:], default.measured_delta_kPa.iloc[1:])
+    active_wall = rmse(default.wall_delta_kPa.iloc[1:], default.measured_delta_kPa.iloc[1:])
     improvement = (100 * (active_original - active_wall) / active_original)
     c1, c2, c3, c4 = st.columns(4)
-    c1.metric("Experimental operating cases", 7)
+    c1.metric("Experimental operating cases", 14)
     c2.metric("Original active RMSE", f"{active_original:.3f} kPa")
     c3.metric("Wall model active RMSE", f"{active_wall:.3f} kPa")
     c4.metric("Active RMSE reduction", f"{improvement:.2f}%")
+    st.caption("Nitrogen summary metrics use the original assumed wall heat capacity of 250 J/(kg K).")
     st.divider()
-    tab1, tab2, tab3 = st.tabs([
+    tab1, tab2, tab3, tab4 = st.tabs([
         "Cryocooler Performance",
         "Tank Pressurization",
+        "Liquid Hydrogen Self-Pressurization",
         "Validation Summary and Sources"
     ])
     with tab1:
@@ -677,6 +792,8 @@ def render_validation_lab():
 
         render_tank_validation()
     with tab3:
+        render_hydrogen_validation()
+    with tab4:
 
         st.header("Validation Summary")
         st.write(
@@ -693,7 +810,8 @@ def render_validation_lab():
                 "Refrigeration second law",
                 "Cryocooler performance",
                 "Active tank pressurization",
-                "Passive tank pressurization"
+                "Passive tank pressurization",
+                "Liquid hydrogen pressure-rise rates"
             ],
             "Assessment": [
                 "Evaluated during simulation",
@@ -701,8 +819,9 @@ def render_validation_lab():
                 "Evaluated during simulation",
                 "Evaluated during simulation",
                 "Compared with experimental data",
-                "Agreement improved with wall model",
-                "Significant model discrepancy"
+                "Agreement improved with default wall model",
+                "Significant model discrepancy",
+                "Seven cases; substantial underprediction at high fill and heat flux"
             ]
         })
         st.dataframe(summary, hide_index=True, use_container_width=True)
@@ -743,8 +862,7 @@ necessarily imply accurate physical predictions.
 - Detailed multilayer insulation correlations.
 - Cryocooler performance maps.
 - Microgravity fluid management models.
-- Additional experimental validation using LOX,
-  LH2 and liquid methane.
+- Additional experimental validation using LOX and liquid methane.
         """)
         st.subheader("Experimental Sources")
         st.markdown("""
@@ -761,11 +879,11 @@ Cryogenic Propellant Storage Test.*
 
 [NASA Technical Reports Server](https://ntrs.nasa.gov/citations/20170001537)
         """)
-        st.caption(
-            "Experimental measurements and stored model "
-            "predictions are drawn from the project's "
-            "previous validation calculations."
-        )
+        st.markdown(f"**3. NASA/TM-105411** — [Flightweight LH₂ tank: fill level and heat flux]({LH2_URL}), Table 1. "
+                    f"Includes 83% fill tests first reported in [NASA/TM-103804]({LH2_EARLIER_URL}).")
+        st.caption("The three experimental datasets contain 14 distinct operating cases. NASA theoretical predictions "
+                   "are not counted as additional measurements. Numerical verification does not establish accuracy "
+                   "for the new refueling, MPC, optimization or other integrated mission features.")
     st.divider()
     st.caption(
         "This application is an educational thermodynamic "

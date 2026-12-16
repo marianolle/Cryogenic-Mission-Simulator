@@ -8,6 +8,8 @@ import math
 import numpy as np
 from CoolProp.CoolProp import PropsSI
 from baseline import (P0, P_relief, P_max, q_MLI, f_other, T_H, eta_COP)
+from mission_scenarios import lunar_daylight, next_lunar_boundary
+from contingencies import MODES,active_at,factors,next_boundary,attitude_factors
 # PROPELLANT SYSTEMS
 PROPELLANT_SYSTEMS = {
     "Hydrolox": {
@@ -267,7 +269,8 @@ class SpacecraftMission:
             environment="Constant",
             energy_budget_kwh=None,
             power_failure_day=None,
-            power_remaining_fraction=1.0):
+            power_remaining_fraction=1.0,
+            contingency_window=None):
         if propellant_system not in PROPELLANT_SYSTEMS:
 
             raise ValueError("Unknown propellant system.")
@@ -299,6 +302,12 @@ class SpacecraftMission:
             if not 0 <= power_failure_day < duration_days:
 
                 raise ValueError("Power failure must occur during the mission.")
+        self.contingency_window=tuple(contingency_window) if contingency_window is not None else None
+        if self.contingency_window and not (len(self.contingency_window)==2 and 0<self.contingency_window[0]<self.contingency_window[1]<=duration_days):
+            raise ValueError("Invalid contingency time window.")
+        self.contingency_mode="uncontrolled"
+        self.attitude="nominal"
+        self.step_power_limit=power_budget
         self.environment = environment
         self.energy_budget_kwh = energy_budget_kwh
         self.time = 0.0
@@ -306,6 +315,7 @@ class SpacecraftMission:
         self.failed = False
         self.status = "Ready"
         self.fuel_power_fraction = 0.5
+        self.cooler_power_fraction = 1.0
         self.peak_power = 0.0
 
         # Calculate the volume allocation needed
@@ -344,19 +354,37 @@ class SpacecraftMission:
         self.history = []
         self.record_history()
     # THERMAL ENVIRONMENT
-    def available_power(self):
+    def contingency_active(self):
+        return active_at(self.contingency_window,self.time/86400)
+
+    def contingency_factors(self,stance=None):
+        return factors(self.contingency_window,self.time/86400,stance or self.contingency_mode)
+
+    def flight_factors(self,stance=None,attitude=None):
+        # Contingency response replaces routine orientation until the anomaly clears.
+        return self.contingency_factors(stance) if self.contingency_active() else attitude_factors(attitude or self.attitude)
+
+    def available_power(self,stance=None,attitude=None):
+        power = self.power_budget
+        if self.environment == "Lunar day/night" and not lunar_daylight(self.time / 86400):
+            power *= 0.40
         if self.power_failure_day is not None:
 
             current_day = self.time / 86400
 
             if current_day >= self.power_failure_day:
 
-                return (self.power_budget * self.power_remaining_fraction)
-        return self.power_budget
+                power *= self.power_remaining_fraction
+        return power*self.flight_factors(stance,attitude)[1]
 
-    def heat_multiplier(self):
+    def heat_multiplier(self,stance=None,attitude=None):
+        return self.base_heat_multiplier()*self.flight_factors(stance,attitude)[0]
+
+    def base_heat_multiplier(self):
         day = self.time / 86400
 
+        if self.environment == "Lunar day/night":
+            return 1.6 if lunar_daylight(day) else 0.4
         if self.environment == "Sinusoidal":
 
             return (1 + 0.4 * np.sin(2 * np.pi * day / 2))
@@ -406,7 +434,7 @@ class SpacecraftMission:
 
     # ADVANCE MISSION
 
-    def advance(self, days, fuel_power_fraction, automatic=False, dt=600):
+    def advance(self, days, fuel_power_fraction, automatic=False, dt=600, cooler_power_fraction=1.0):
         """Advance the mission by the requested number of days with a specified fuel power fraction."""
         if self.completed or self.failed:
 
@@ -418,17 +446,29 @@ class SpacecraftMission:
         if not 0 <= fuel_power_fraction <= 1:
 
             raise ValueError("Invalid power allocation.")
+        if not 0 <= cooler_power_fraction <= 1:
+            raise ValueError("Invalid cooling power fraction.")
+        self.cooler_power_fraction = cooler_power_fraction
         self.status = "In progress"
         target_time = min(self.time + days * 86400, self.duration_seconds)
         while self.time < target_time - 1e-8:
 
             step = min(dt, target_time - self.time)
+            anomaly_boundary=next_boundary(self.contingency_window,self.time/86400)
+            if anomaly_boundary is not None:step=min(step,anomaly_boundary*86400-self.time)
+            if self.environment == "Lunar day/night":
+                boundary = next_lunar_boundary(self.time / 86400) * 86400
+                step = min(step, boundary - self.time)
             if self.power_failure_day is not None:
 
                 failure_time = (self.power_failure_day * 86400)
                 if self.time < failure_time:
 
                     step = min(step, failure_time - self.time)
+            if self.environment in ("Step disturbance", "Severe disturbance"):
+                boundary = self.duration_seconds / 2
+                if self.time < boundary < self.time + step:
+                    step = boundary - self.time
             multiplier = self.heat_multiplier()
             Q_fuel = (self.fuel.Q_baseline * multiplier)
             Q_oxidizer = (self.oxidizer.Q_baseline * multiplier)
@@ -436,7 +476,10 @@ class SpacecraftMission:
 
                 fuel_power_fraction = (self.recommended_power_fraction())
             self.fuel_power_fraction = (fuel_power_fraction)
-            available_power = self.available_power()
+            # Limit commanded cooling without changing the hardware power limit.
+            # Apply the fraction anew at every step, including availability changes.
+            self.step_power_limit=self.available_power()
+            available_power = self.step_power_limit * cooler_power_fraction
             # Determine whether the cumulative
             # electrical energy budget is exhausted.
 
@@ -493,6 +536,12 @@ class SpacecraftMission:
             "oxidizer_temperature": o["temperature"],
             "fuel_pressure": f["pressure"] / 1000,
             "oxidizer_pressure": o["pressure"] / 1000,
+            "fuel_fill": f["liquid_fraction"],
+            "oxidizer_fill": o["liquid_fraction"],
+            "fuel_vapor": f["vapor_mass"],
+            "oxidizer_vapor": o["vapor_mass"],
+            "fuel_valve": f["valve_open"],
+            "oxidizer_valve": o["valve_open"],
             "fuel_mass": f["liquid_mass"],
             "oxidizer_mass": o["liquid_mass"],
             "fuel_retention": f["retention"],
@@ -508,6 +557,11 @@ class SpacecraftMission:
                 + o["electrical_power"]
             ),
             "available_power": self.available_power(),
+            "step_power_limit":self.step_power_limit,
+            "contingency_active":self.contingency_active(),
+            "contingency_mode":self.contingency_mode,
+            "attitude":self.attitude,
+            "cooler_power_fraction": self.cooler_power_fraction,
             "energy_kwh": self.total_energy(),
             "vented_mass": self.total_vented(),
             "usable_propellant": (
